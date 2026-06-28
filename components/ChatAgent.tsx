@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { ASSISTANT_NAME } from "@/lib/knowledge";
 import { MASCOT_TWITTER } from "@/lib/docs";
@@ -17,19 +17,30 @@ const STARTER_QUESTIONS = [
   "How can users support projects?",
 ];
 
+const GREETING = `Hi! I'm ${ASSISTANT_NAME} — your AI guide to the Orynth platform. Ask me about listing products, creator markets, founder tips, or how supporters can discover and back launches. Follow @orynthmascot on X for updates!`;
+
 export function ChatAgent() {
   const [messages, setMessages] = useState<Message[]>([
-    {
-      role: "assistant",
-      content:
-        `Hi! I'm ${ASSISTANT_NAME} — your AI guide to the Orynth platform. Ask me about listing products, creator markets, founder tips, or how supporters can discover and back launches. Follow @orynthmascot on X for updates!`,
-    },
+    { role: "assistant", content: GREETING },
   ]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
   const [apiReady, setApiReady] = useState<boolean | null>(null);
+
   const bottomRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const typingTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const skipAutoScrollRef = useRef(true);
+
+  const clearTyping = useCallback(() => {
+    if (typingTimer.current) {
+      clearInterval(typingTimer.current);
+      typingTimer.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearTyping(), [clearTyping]);
 
   useEffect(() => {
     fetch("/api/chat")
@@ -43,54 +54,87 @@ export function ChatAgent() {
       skipAutoScrollRef.current = false;
       return;
     }
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, loading]);
-
-  async function sendMessage(text: string) {
-    const trimmed = text.trim();
-    if (!trimmed || loading) return;
-
-    const userMessage: Message = { role: "user", content: trimmed };
-    setMessages((prev) => [...prev, userMessage]);
-    setInput("");
-    setLoading(true);
-
-    try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: [...messages, userMessage].map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
-        }),
+    const el = messagesRef.current;
+    if (!el) return;
+    const nearBottom =
+      el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+    if (nearBottom || !isTyping) {
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: isTyping ? "auto" : "smooth",
       });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.error || "Request failed");
-      }
-
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: data.reply },
-      ]);
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Something went wrong";
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          content: `⚠️ ${msg}. Add your OpenAI API key to \`.env.local\` as \`OPENAI_API_KEY\` and restart the server.`,
-        },
-      ]);
-    } finally {
-      setLoading(false);
     }
-  }
+  }, [messages, loading, isTyping]);
+
+  const typeOut = useCallback(
+    (full: string) => {
+      clearTyping();
+      setMessages((prev) => [...prev, { role: "assistant", content: "" }]);
+      setIsTyping(true);
+
+      const total = full.length;
+      const tick = 16;
+      const maxSteps = 150;
+      const step = Math.max(1, Math.ceil(total / maxSteps));
+      let i = 0;
+
+      typingTimer.current = setInterval(() => {
+        i += step;
+        const slice = full.slice(0, Math.min(i, total));
+        setMessages((prev) => {
+          if (prev.length === 0) return prev;
+          const next = prev.slice();
+          next[next.length - 1] = { role: "assistant", content: slice };
+          return next;
+        });
+        if (i >= total) {
+          clearTyping();
+          setIsTyping(false);
+        }
+      }, tick);
+    },
+    [clearTyping],
+  );
+
+  const sendMessage = useCallback(
+    async (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed || loading || isTyping) return;
+
+      const userMessage: Message = { role: "user", content: trimmed };
+      const history = [...messages, userMessage];
+      setMessages(history);
+      setInput("");
+      setLoading(true);
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messages: history.map((m) => ({
+              role: m.role,
+              content: m.content,
+            })),
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Request failed");
+        setLoading(false);
+        typeOut(data.reply);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Something went wrong";
+        setLoading(false);
+        typeOut(
+          `⚠️ ${msg}. Add your OpenAI API key to \`.env.local\` as \`OPENAI_API_KEY\` and restart the server.`,
+        );
+      }
+    },
+    [loading, isTyping, messages, typeOut],
+  );
+
+  const busy = loading || isTyping;
 
   return (
     <section className="chat-panel">
@@ -122,14 +166,27 @@ export function ChatAgent() {
         </span>
       </header>
 
-      <div className="chat-messages">
-        {messages.map((msg, i) => (
-          <div key={i} className={`chat-bubble ${msg.role}`}>
-            {msg.content}
-          </div>
-        ))}
+      <div className="chat-messages" ref={messagesRef}>
+        {messages.map((msg, i) => {
+          const showCaret =
+            isTyping &&
+            i === messages.length - 1 &&
+            msg.role === "assistant";
+          return (
+            <div key={i} className={`chat-bubble ${msg.role}`}>
+              {msg.content}
+              {showCaret && <span className="type-caret" aria-hidden />}
+            </div>
+          );
+        })}
         {loading && (
-          <div className="chat-bubble assistant typing">Thinking…</div>
+          <div className="chat-bubble assistant typing" aria-label="Assistant is typing">
+            <span className="typing-dots" aria-hidden>
+              <span />
+              <span />
+              <span />
+            </span>
+          </div>
         )}
         <div ref={bottomRef} />
       </div>
@@ -141,7 +198,7 @@ export function ChatAgent() {
             type="button"
             className="starter-chip"
             onClick={() => sendMessage(q)}
-            disabled={loading}
+            disabled={busy}
           >
             {q}
           </button>
@@ -160,10 +217,10 @@ export function ChatAgent() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder="Ask about Orynth…"
-          disabled={loading}
+          disabled={busy}
           autoComplete="off"
         />
-        <button type="submit" disabled={loading || !input.trim()}>
+        <button type="submit" disabled={busy || !input.trim()}>
           Send
         </button>
       </form>
