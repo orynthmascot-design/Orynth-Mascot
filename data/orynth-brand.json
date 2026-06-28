@@ -1,0 +1,12 @@
+{
+  "extractedFrom": "https://www.orynth.dev/",
+  "tool": "GAMETA",
+  "extractedAt": "2026-06-26",
+  "theme": {
+    "primary": "#c4339c",
+    "fonts": ["Inter", "Outfit"],
+    "darkBackground": "#1a1a1a"
+  },
+  "tagline": "List your product and earn",
+  "description": "Orynth is a launch platform for products where founders showcase what they're building, grow a community, and unlock monetization through creator markets."
+}
