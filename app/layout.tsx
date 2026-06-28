@@ -17,6 +17,9 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     site: "@orynthmascot",
   },
+  other: {
+    "ory-verify": "orynth-69cc7d4efed94290894eab833f1f5581",
+  },
 };
 
 export default function RootLayout({
