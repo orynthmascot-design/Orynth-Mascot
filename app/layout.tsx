@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     site: "@orynthmascot",
   },
   other: {
-    "ory-verify": "orynth-69cc7d4efed94290894eab833f1f5581",
+    "ory-verify": "orynth-8e62a93f1711413190a11a79f3a92d7b",
   },
 };
 
